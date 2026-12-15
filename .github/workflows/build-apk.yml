@@ -1,42 +1,46 @@
-name: Build APK
+name: Build & Release VIREX Browser APK
 
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
 
-      # Repo chưa có gradlew / gradle-wrapper.jar thì tự tạo
-      - name: Tao Gradle Wrapper neu chua co
+      - name: Build Debug APK
         run: |
-          if [ ! -f gradlew ]; then gradle wrapper --gradle-version 8.9; fi
+          gradle wrapper --gradle-version 8.9
           chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk VIREX-Browser-beta.apk
 
-      # Muốn bản release (ký bằng debug keystore): đổi thành ./gradlew assembleRelease
-      # và sửa đường dẫn bên dưới thành app/build/outputs/apk/release/app-release.apk
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Doi ten APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk VIREX-Browser.apk
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: VIREX-Browser
-          path: VIREX-Browser.apk
-          if-no-files-found: error
+          name: VIREX-Browser-APK
+          path: VIREX-Browser-beta.apk
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-beta
+          name: VIREX Browser Android v1.0.0 Beta
+          body: "Phiên bản thử nghiệm đầu tiên của trình duyệt VIREX Browser dành cho Android (Kotlin + Android WebView)."
+          prerelease: true
+          files: VIREX-Browser-beta.apk
