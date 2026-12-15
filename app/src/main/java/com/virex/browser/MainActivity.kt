@@ -1,563 +1,389 @@
 package com.virex.browser
 
-import android.Manifest
+import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.Message
-import android.view.KeyEvent
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.webkit.CookieManager
-import android.webkit.URLUtil
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.*
 import android.widget.FrameLayout
-import android.widget.PopupMenu
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.webkit.WebSettingsCompat
-import androidx.webkit.WebViewFeature
 import com.virex.browser.databinding.ActivityMainBinding
-import org.json.JSONArray
+import java.io.ByteArrayInputStream
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var b: ActivityMainBinding
-    private lateinit var adapter: TabAdapter
+    private lateinit var prefs: Prefs
     private val tabs = mutableListOf<BrowserTab>()
-    private var current: BrowserTab? = null
-    private val prefs by lazy { getSharedPreferences("virex", MODE_PRIVATE) }
+    private var currentIndex = 0
+    private lateinit var tabAdapter: TabAdapter
 
-    // Toàn màn hình (video)
-    private var customView: View? = null
-    private var customCallback: WebChromeClient.CustomViewCallback? = null
-
-    // Chọn tệp để upload
-    private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private val fileChooser =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-            fileCallback?.onReceiveValue(
-                WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)
-            )
-            fileCallback = null
-        }
-
-    // Android 9 trở xuống cần quyền ghi bộ nhớ để lưu vào thư mục Downloads
-    private var pendingDownload: (() -> Unit)? = null
-    private val storagePermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) pendingDownload?.invoke() else toast("Cần quyền lưu trữ để tải xuống")
-            pendingDownload = null
-        }
-
-    // ───────────── Vòng đời ─────────────
+    private val currentTab: BrowserTab get() = tabs[currentIndex]
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = Prefs(this)
+        AppCompatDelegate.setDefaultNightMode(prefs.theme)
         super.onCreate(savedInstanceState)
         b = ActivityMainBinding.inflate(layoutInflater)
         setContentView(b.root)
 
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !isNight()
-            isAppearanceLightNavigationBars = !isNight()
-        }
+        setupStartPage()
+        setupOmniboxAndGestures()
+        setupTabSwitcher()
 
-        setupOmnibox()
-        setupBottomBar()
-        setupSwitcher()
+        val initialUrl = intent?.dataString
+        if (!initialUrl.isNullOrBlank()) openNewTab(initialUrl) else openNewTab(null)
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = handleBack()
+            override fun handleOnBackPressed() {
+                if (b.tabSwitcher.visibility == View.VISIBLE) {
+                    b.tabSwitcher.visibility = View.GONE
+                    return
+                }
+                val wv = currentTab.webView
+                if (!currentTab.isStart && wv != null && wv.canGoBack()) {
+                    wv.goBack()
+                } else if (!currentTab.isStart) {
+                    showStartPage(currentTab)
+                } else {
+                    finish()
+                }
+            }
         })
-
-        restoreTabs()
-        if (savedInstanceState == null) handleIntent(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
-        current?.webView?.onResume()
+        applyUserPreferences()
     }
 
-    override fun onPause() {
-        current?.webView?.onPause()
-        super.onPause()
+    private fun applyUserPreferences() {
+        val lp = b.safariBar.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = if (prefs.barBottom) Gravity.BOTTOM else Gravity.TOP
+        b.safariBar.layoutParams = lp
+
+        val bgTriple = Prefs.START_BGS[prefs.startBgIndex.coerceIn(0, Prefs.START_BGS.lastIndex)]
+        if (bgTriple.second == 0) {
+            b.startPage.setBackgroundColor(getColor(R.color.virex_bg))
+            b.startTitle.setTextColor(getColor(R.color.virex_text))
+            b.startSub.setTextColor(getColor(R.color.virex_muted))
+        } else {
+            b.startPage.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(bgTriple.second, bgTriple.third)
+            )
+            b.startTitle.setTextColor(Color.WHITE)
+            b.startSub.setTextColor(0xCCFFFFFF.toInt())
+        }
+
+        if (prefs.historyCleared) {
+            prefs.historyCleared = false
+            tabs.forEach { it.webView?.clearHistory() }
+        }
+
+        tabs.forEach { tab ->
+            tab.webView?.settings?.userAgentString = if (prefs.desktop) {
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            } else null
+        }
+        updateNavState()
     }
 
-    override fun onStop() {
-        saveTabs()
-        CookieManager.getInstance().flush()
-        super.onStop()
+    private fun setupStartPage() {
+        val favorites = listOf(
+            "Google" to "https://google.com",
+            "YouTube" to "https://youtube.com",
+            "Facebook" to "https://facebook.com",
+            "VnExpress" to "https://vnexpress.net",
+            "GitHub" to "https://github.com",
+            "Wikipedia" to "https://wikipedia.org",
+            "TikTok" to "https://tiktok.com",
+            "ChatGPT" to "https://chatgpt.com"
+        )
+        val d = resources.displayMetrics.density
+        favorites.forEach { (name, url) ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding((6 * d).toInt(), (10 * d).toInt(), (6 * d).toInt(), (10 * d).toInt())
+                setOnClickListener { loadUrlInCurrent(url) }
+            }
+            val icon = TextView(this).apply {
+                text = name.take(1)
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    cornerRadius = 16 * d
+                    setColor(prefs.accent)
+                }
+            }
+            val label = TextView(this).apply {
+                text = name
+                textSize = 11f
+                setTextColor(getColor(R.color.virex_text))
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding(0, (6 * d).toInt(), 0, 0)
+            }
+            item.addView(icon, LinearLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt()))
+            item.addView(label)
+            val glp = android.widget.GridLayout.LayoutParams().apply {
+                width = 0
+                columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)
+            }
+            b.favoritesGrid.addView(item, glp)
+        }
     }
 
-    override fun onDestroy() {
-        hideCustomView()
-        tabs.forEach { destroyWebView(it) }
-        super.onDestroy()
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupOmniboxAndGestures() {
+        b.omnibox.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_SEARCH) {
+                val input = b.omnibox.text.toString()
+                if (input.isNotBlank()) {
+                    loadUrlInCurrent(UrlUtils.toUrl(input, prefs.searchBase))
+                    b.omnibox.clearFocus()
+                    val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.hideSoftInputFromWindow(b.omnibox.windowToken, 0)
+                }
+                true
+            } else false
+        }
+
+        b.btnBack.setOnClickListener {
+            if (!currentTab.isStart && currentTab.webView?.canGoBack() == true) {
+                currentTab.webView?.goBack()
+            } else if (!currentTab.isStart) {
+                showStartPage(currentTab)
+            }
+        }
+        b.btnForward.setOnClickListener {
+            if (currentTab.isStart && currentTab.webView != null) {
+                currentTab.isStart = false
+                switchToTab(currentIndex)
+            } else {
+                currentTab.webView?.goForward()
+            }
+        }
+        b.btnTabs.setOnClickListener {
+            captureThumbnail(currentTab)
+            tabAdapter.notifyDataSetChanged()
+            b.tabSwitcher.visibility = View.VISIBLE
+        }
+        b.btnSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x
+                if (abs(dx) > 100 && abs(vx) > 200 && tabs.size > 1) {
+                    val next = if (dx < 0) (currentIndex + 1) % tabs.size else (currentIndex - 1 + tabs.size) % tabs.size
+                    switchToTab(next)
+                    return true
+                }
+                return false
+            }
+        })
+        b.safariBar.setOnTouchListener { _, event -> detector.onTouchEvent(event) }
     }
 
-    private fun handleIntent(i: Intent?) {
-        val data = i?.data ?: return
-        if (i.action == Intent.ACTION_VIEW) newTab(data.toString())
+    private fun setupTabSwitcher() {
+        tabAdapter = TabAdapter(
+            tabs = tabs,
+            isCurrent = { it == currentTab },
+            accent = { prefs.accent },
+            onSelect = { tab ->
+                val idx = tabs.indexOf(tab)
+                if (idx >= 0) switchToTab(idx)
+                b.tabSwitcher.visibility = View.GONE
+            },
+            onClose = { tab -> closeTab(tab) }
+        )
+        b.tabsRecycler.layoutManager = GridLayoutManager(this, 2)
+        b.tabsRecycler.adapter = tabAdapter
+
+        b.btnNewTab.setOnClickListener {
+            openNewTab(null)
+            b.tabSwitcher.visibility = View.GONE
+        }
+        b.btnCloseSwitcher.setOnClickListener {
+            b.tabSwitcher.visibility = View.GONE
+        }
     }
 
-    // ───────────── Quản lý tab ─────────────
-
-    private fun newTab(url: String?, select: Boolean = true): BrowserTab {
-        val tab = BrowserTab(url ?: "")
+    private fun openNewTab(url: String?) {
+        val tab = BrowserTab(isStart = url.isNullOrBlank())
         tabs.add(tab)
-        if (select) showTab(tab) else updateUi()
-        return tab
-    }
-
-    private fun showTab(tab: BrowserTab) {
-        current?.let { if (it !== tab) captureThumb(it) }
-        current = tab
-        b.webContainer.removeAllViews()
-        b.webContainer.addView(ensureWebView(tab))
-        b.progress.visibility = View.INVISIBLE
-        hideSwitcher()
-        updateUi()
-    }
-
-    private fun ensureWebView(tab: BrowserTab): WebView {
-        tab.webView?.let { return it }
-        val wv = createWebView(tab)
-        tab.webView = wv
-        if (tab.url.isNotEmpty()) wv.loadUrl(tab.url)
-        return wv
+        switchToTab(tabs.lastIndex)
+        if (!url.isNullOrBlank()) loadUrlInCurrent(url)
     }
 
     private fun closeTab(tab: BrowserTab) {
         val idx = tabs.indexOf(tab)
         if (idx < 0) return
-        val wasCurrent = tab === current
-        hideCustomView()
-        destroyWebView(tab) // giải phóng RAM
+        tab.webView?.apply {
+            stopLoading()
+            destroy()
+        }
+        b.webContainer.removeView(tab.webView)
         tabs.removeAt(idx)
-        when {
-            tabs.isEmpty() -> newTab(UrlUtils.HOME)
-            wasCurrent -> {
-                val keepSwitcher = b.tabSwitcher.visibility == View.VISIBLE
-                current = null
-                showTab(tabs[minOf(idx, tabs.lastIndex)])
-                if (keepSwitcher) showSwitcher()
-            }
-        }
-        adapter.notifyDataSetChanged()
-        updateUi()
-    }
-
-    private fun destroyWebView(tab: BrowserTab) {
-        val wv = tab.webView ?: return
-        (wv.parent as? ViewGroup)?.removeView(wv)
-        wv.stopLoading()
-        wv.webChromeClient = null
-        wv.setDownloadListener(null)
-        wv.destroy()
-        tab.webView = null
-        tab.thumb = null
-    }
-
-    private fun captureThumb(tab: BrowserTab) {
-        val wv = tab.webView ?: return
-        if (wv.width == 0 || wv.height == 0 || wv.parent == null) return
-        try {
-            val scale = 360f / wv.width
-            val bmp = Bitmap.createBitmap(
-                360, (wv.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565
-            )
-            val canvas = Canvas(bmp)
-            canvas.scale(scale, scale)
-            wv.draw(canvas)
-            tab.thumb = bmp
-        } catch (e: Throwable) {
-            // Không chụp được thì dùng thẻ trống
-        }
-    }
-
-    private fun saveTabs() {
-        if (tabs.isEmpty()) return
-        val arr = JSONArray()
-        tabs.forEach { arr.put(it.url) }
-        prefs.edit()
-            .putString("tabs", arr.toString())
-            .putInt("current", tabs.indexOf(current).coerceAtLeast(0))
-            .apply()
-    }
-
-    private fun restoreTabs() {
-        val urls = try {
-            val a = JSONArray(prefs.getString("tabs", "[]"))
-            List(a.length()) { a.getString(it) }
-        } catch (e: Exception) {
-            emptyList()
-        }
-        if (urls.isEmpty()) {
-            newTab(UrlUtils.HOME)
-            return
-        }
-        urls.forEach { tabs.add(BrowserTab(it.ifEmpty { UrlUtils.HOME })) }
-        showTab(tabs[prefs.getInt("current", 0).coerceIn(0, tabs.lastIndex)])
-    }
-
-    // ───────────── WebView ─────────────
-
-    private fun createWebView(tab: BrowserTab): WebView {
-        val wv = WebView(this)
-        wv.layoutParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        )
-        wv.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            setSupportMultipleWindows(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            allowFileAccess = false
-        }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, isNight())
-        }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-
-        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            startDownload(url, userAgent, contentDisposition, mimeType)
-        }
-
-        wv.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val uri = request?.url ?: return false
-                val scheme = uri.scheme?.lowercase()
-                if (scheme == null || scheme in listOf("http", "https", "about", "javascript", "data", "blob")) {
-                    return false
-                }
-                openExternal(uri.toString())
-                return true
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                tab.url = url ?: tab.url
-                if (tab === current) {
-                    b.progress.progress = 0
-                    b.progress.visibility = View.VISIBLE
-                    updateUi()
-                }
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                tab.url = url ?: tab.url
-                view?.title?.let { if (it.isNotBlank()) tab.title = it }
-                if (tab === current) updateUi()
-            }
-
-            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                tab.url = url ?: tab.url
-                if (tab === current) updateUi()
-            }
-        }
-
-        wv.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (tab !== current) return
-                b.progress.progress = newProgress
-                b.progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
-            }
-
-            override fun onReceivedTitle(view: WebView?, title: String?) {
-                tab.title = title.orEmpty()
-                if (b.tabSwitcher.visibility == View.VISIBLE) adapter.notifyDataSetChanged()
-            }
-
-            override fun onCreateWindow(
-                view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message?
-            ): Boolean {
-                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val popup = newTab(null)
-                transport.webView = ensureWebView(popup)
-                resultMsg.sendToTarget()
-                return true
-            }
-
-            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-                if (view == null || callback == null) return
-                showCustomView(view, callback)
-            }
-
-            override fun onHideCustomView() = hideCustomView()
-
-            override fun onShowFileChooser(
-                webView: WebView?,
-                filePathCallback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
-            ): Boolean {
-                fileCallback?.onReceiveValue(null)
-                fileCallback = filePathCallback
-                return try {
-                    fileChooser.launch(fileChooserParams?.createIntent())
-                    true
-                } catch (e: Exception) {
-                    fileCallback = null
-                    false
-                }
-            }
-        }
-        return wv
-    }
-
-    private fun openExternal(url: String) {
-        try {
-            val intent = if (url.startsWith("intent:")) {
-                Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-            } else {
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            }
-            intent.addCategory(Intent.CATEGORY_BROWSABLE)
-            intent.component = null
-            intent.selector = null
-            startActivity(intent)
-        } catch (e: Exception) {
-            toast("Không có ứng dụng để mở liên kết này")
-        }
-    }
-
-    // ───────────── Omnibox & thanh dưới ─────────────
-
-    private fun setupOmnibox() {
-        b.omnibox.setOnFocusChangeListener { _, focused ->
-            if (focused) {
-                b.omnibox.setText(current?.url.orEmpty())
-                b.omnibox.post { b.omnibox.selectAll() }
-            } else {
-                b.omnibox.setText(UrlUtils.display(current?.url.orEmpty()))
-            }
-        }
-        b.omnibox.setOnEditorActionListener { v, actionId, event ->
-            val go = actionId == EditorInfo.IME_ACTION_GO ||
-                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            if (go) load(UrlUtils.toUrl(v.text.toString()))
-            go
-        }
-    }
-
-    private fun load(url: String) {
-        hideSwitcher()
-        val tab = current ?: return
-        tab.url = url
-        tab.webView?.loadUrl(url)
-        b.omnibox.clearFocus()
-        hideKeyboard()
-        tab.webView?.requestFocus()
-        updateUi()
-    }
-
-    private fun setupBottomBar() {
-        b.btnBack.setOnClickListener { current?.webView?.takeIf { it.canGoBack() }?.goBack() }
-        b.btnForward.setOnClickListener { current?.webView?.takeIf { it.canGoForward() }?.goForward() }
-        b.btnHome.setOnClickListener { load(UrlUtils.HOME) }
-        b.btnTabs.setOnClickListener {
-            if (b.tabSwitcher.visibility == View.VISIBLE) hideSwitcher() else showSwitcher()
-        }
-        b.btnMenu.setOnClickListener { showMenu(it) }
-    }
-
-    private fun updateUi() {
-        val wv = current?.webView
-        if (!b.omnibox.hasFocus()) b.omnibox.setText(UrlUtils.display(current?.url.orEmpty()))
-        b.tabCount.text = if (tabs.size > 99) "99+" else tabs.size.toString()
-        setEnabledAlpha(b.btnBack, wv?.canGoBack() == true)
-        setEnabledAlpha(b.btnForward, wv?.canGoForward() == true)
-    }
-
-    private fun setEnabledAlpha(v: View, enabled: Boolean) {
-        v.isEnabled = enabled
-        v.alpha = if (enabled) 1f else 0.35f
-    }
-
-    private fun handleBack() {
-        when {
-            customView != null -> hideCustomView()
-            b.tabSwitcher.visibility == View.VISIBLE -> hideSwitcher()
-            b.omnibox.hasFocus() -> { b.omnibox.clearFocus(); hideKeyboard() }
-            current?.webView?.canGoBack() == true -> current?.webView?.goBack()
-            tabs.size > 1 -> current?.let { closeTab(it) }
-            else -> finish()
-        }
-    }
-
-    // ───────────── Lưới tab ─────────────
-
-    private fun setupSwitcher() {
-        adapter = TabAdapter(tabs, { it === current }, { showTab(it) }, { closeTab(it) })
-        b.tabGrid.layoutManager = GridLayoutManager(this, 2)
-        b.tabGrid.adapter = adapter
-        b.btnNewTab.setOnClickListener { newTab(UrlUtils.HOME) }
-    }
-
-    private fun showSwitcher() {
-        current?.let { captureThumb(it) }
-        b.omnibox.clearFocus()
-        hideKeyboard()
-        adapter.notifyDataSetChanged()
-        b.tabSwitcher.visibility = View.VISIBLE
-    }
-
-    private fun hideSwitcher() {
-        b.tabSwitcher.visibility = View.GONE
-    }
-
-    // ───────────── Menu, chia sẻ, giao diện ─────────────
-
-    private fun showMenu(anchor: View) {
-        val popup = PopupMenu(this, anchor)
-        popup.menuInflater.inflate(R.menu.browser_menu, popup.menu)
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_new_tab -> newTab(UrlUtils.HOME)
-                R.id.action_reload -> current?.webView?.reload()
-                R.id.action_share -> shareCurrent()
-                R.id.action_downloads -> openDownloads()
-                R.id.action_theme -> setThemeMode(
-                    if (isNight()) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
-                )
-                R.id.action_theme_system -> setThemeMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-            }
-            true
-        }
-        popup.show()
-    }
-
-    private fun shareCurrent() {
-        val url = current?.url.orEmpty()
-        if (url.isEmpty()) return
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, url)
-        }
-        startActivity(Intent.createChooser(send, "Chia sẻ liên kết"))
-    }
-
-    private fun openDownloads() {
-        try {
-            startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-        } catch (e: Exception) {
-            toast("Không mở được danh sách tải xuống")
-        }
-    }
-
-    private fun isNight() =
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-
-    private fun setThemeMode(mode: Int) {
-        saveTabs() // đổi giao diện sẽ tạo lại Activity, tab được khôi phục từ đây
-        prefs.edit().putInt("theme", mode).apply()
-        AppCompatDelegate.setDefaultNightMode(mode)
-    }
-
-    // ───────────── Tải xuống (DownloadManager hệ thống) ─────────────
-
-    private fun startDownload(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
-        if (!url.startsWith("http", ignoreCase = true)) {
-            toast("Không hỗ trợ tải liên kết này")
-            return
-        }
-        val go: () -> Unit = {
-            try {
-                val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                val req = DownloadManager.Request(Uri.parse(url)).apply {
-                    mimeType?.takeIf { it.isNotBlank() }?.let { setMimeType(it) }
-                    userAgent?.let { addRequestHeader("User-Agent", it) }
-                    CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
-                    setTitle(name)
-                    setDescription("VIREX Browser")
-                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                }
-                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                toast("Đang tải: $name")
-            } catch (e: Exception) {
-                toast("Không thể tải xuống: ${e.message}")
-            }
-        }
-        val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
-            PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            pendingDownload = go
-            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        if (tabs.isEmpty()) {
+            openNewTab(null)
+            b.tabSwitcher.visibility = View.GONE
         } else {
-            go()
+            currentIndex = idx.coerceAtMost(tabs.lastIndex)
+            switchToTab(currentIndex)
+            tabAdapter.notifyDataSetChanged()
         }
     }
 
-    // ───────────── Video toàn màn hình ─────────────
-
-    private fun showCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
-        if (customView != null) {
-            callback.onCustomViewHidden()
-            return
-        }
-        customView = view
-        customCallback = callback
-        b.fullscreen.addView(
-            view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        b.fullscreen.visibility = View.VISIBLE
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    private fun hideCustomView() {
-        if (customView == null) return
-        b.fullscreen.removeAllViews()
-        b.fullscreen.visibility = View.GONE
-        customCallback?.onCustomViewHidden()
-        customView = null
-        customCallback = null
-        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
-    // ───────────── Tiện ích ─────────────
-
-    private fun hideKeyboard() {
-        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
-            .hideSoftInputFromWindow(b.omnibox.windowToken, 0)
-    }
-
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun switchToTab(index: Int) {
+        currentIndex = index
+        val tab = currentTab
+        b.btnTabs.text = tabs.size.toString()
+Hãy thận trọng khi sử dụng mã.
+tabs.forEach { it.webView?.visibility = View.GONE }
+if (tab.isStart) {
+b.startPage.visibility = View.VISIBLE
+b.omnibox.setText("")
+} else {
+b.startPage.visibility = View.GONE
+val wv = ensureWebView(tab)
+wv.visibility = View.VISIBLE
+b.omnibox.setText(UrlUtils.display(tab.url))
+}
+updateNavState()
+}
+private fun showStartPage(tab: BrowserTab) {
+tab.isStart = true
+tab.webView?.visibility = View.GONE
+b.startPage.visibility = View.VISIBLE
+b.omnibox.setText("")
+updateNavState()
+}
+private fun loadUrlInCurrent(url: String) {
+val tab = currentTab
+tab.isStart = false
+tab.url = url
+b.startPage.visibility = View.GONE
+val wv = ensureWebView(tab)
+wv.visibility = View.VISIBLE
+wv.loadUrl(url)
+b.omnibox.setText(UrlUtils.display(url))
+updateNavState()
+}
+@SuppressLint("SetJavaScriptEnabled")
+private fun ensureWebView(tab: BrowserTab): WebView {
+tab.webView?.let { return it }
+val wv = WebView(this).apply {
+settings.javaScriptEnabled = true
+settings.domStorageEnabled = true
+settings.databaseEnabled = true
+settings.setSupportZoom(true)
+settings.builtInZoomControls = true
+settings.displayZoomControls = false
+settings.useWideViewPort = true
+settings.loadWithOverviewMode = true
+setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+val dy = scrollY - oldScrollY
+if (dy > 18 && b.safariBar.alpha == 1f) {
+b.safariBar.animate().alpha(0.35f).scaleX(0.92f).scaleY(0.92f).setDuration(180).start()
+} else if (dy < -18 && b.safariBar.alpha < 1f) {
+b.safariBar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+}
+}
+webViewClient = object : WebViewClient() {
+override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+if (prefs.adBlock && AdBlocker.isAd(request?.url?.host)) {
+return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+}
+return super.shouldInterceptRequest(view, request)
+}
+override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+if (url != null) {
+tab.url = url
+if (tab == currentTab) b.omnibox.setText(UrlUtils.display(url))
+}
+updateNavState()
+}
+override fun onPageFinished(view: WebView?, url: String?) {
+if (url != null) tab.url = url
+captureThumbnail(tab)
+updateNavState()
+}
+}
+webChromeClient = object : WebChromeClient() {
+override fun onProgressChanged(view: WebView?, newProgress: Int) {
+if (tab != currentTab) return
+b.progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+b.progressBar.progress = newProgress
+}
+override fun onReceivedTitle(view: WebView?, title: String?) {
+if (!title.isNullOrBlank()) tab.title = title
+}
+}
+setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+try {
+val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+val req = DownloadManager.Request(Uri.parse(url)).apply {
+setMimeType(mimeType)
+addRequestHeader("User-Agent", userAgent)
+setTitle(fileName)
+setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+}
+(getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+Toast.makeText(this@MainActivity, "Đang tải: $fileName", Toast.LENGTH_SHORT).show()
+} catch (_: Exception) {
+Toast.makeText(this@MainActivity, "Không thể tải tệp", Toast.LENGTH_SHORT).show()
+}
+}
+}
+tab.webView = wv
+b.webContainer.addView(wv, FrameLayout.LayoutParams(
+FrameLayout.LayoutParams.MATCH_PARENT,
+FrameLayout.LayoutParams.MATCH_PARENT
+))
+return wv
+}
+private fun captureThumbnail(tab: BrowserTab) {
+val wv = tab.webView ?: return
+if (wv.width <= 0 || wv.height <= 0) return
+try {
+val bmp = Bitmap.createBitmap(wv.width / 2, wv.height / 2, Bitmap.Config.RGB_565)
+val canvas = Canvas(bmp)
+canvas.scale(0.5f, 0.5f)
+wv.draw(canvas)
+tab.thumb = bmp
+} catch (_: Exception) { }
+}
+private fun updateNavState() {
+val wv = currentTab.webView
+val canBack = !currentTab.isStart && (wv?.canGoBack() == true || wv != null)
+val canFwd = (currentTab.isStart && wv != null) || (wv?.canGoForward() == true)
+b.btnBack.alpha = if (canBack) 1f else 0.35f
+b.btnForward.alpha = if (canFwd) 1f else 0.35f
+}
 }

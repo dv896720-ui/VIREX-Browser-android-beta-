@@ -4,5 +4,5 @@
     <item android:id="@+id/action_share" android:title="Chia sẻ liên kết"/>
     <item android:id="@+id/action_downloads" android:title="Tệp đã tải xuống"/>
     <item android:id="@+id/action_theme" android:title="Chuyển Sáng / Tối"/>
-    <item android:id="@+id/action_theme_system" android:title="Theo giao diện hệ thống"/>
+    <item android:id="@+id/action_settings" android:title="Cài đặt"/>
 </menu>

@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Nền gradient tối #0B0F19 -> #1E293B -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="0" android:endX="108" android:endY="108" android:type="linear">
+                <item android:offset="0" android:color="#0B0F19"/>
+                <item android:offset="1" android:color="#1E293B"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Quầng sáng cyan (trên trái) và tím (dưới phải) -->
+    <path android:fillColor="#1622D3EE" android:pathData="M18,18m-36,0a36,36 0,1 1,72 0a36,36 0,1 1,-72 0"/>
+    <path android:fillColor="#168B5CF6" android:pathData="M94,96m-42,0a42,42 0,1 1,84 0a42,42 0,1 1,-84 0"/>
+    <!-- Lưới hình học mảnh -->
+    <path android:strokeColor="#14FFFFFF" android:strokeWidth="0.5" android:pathData="M0,54H108M54,0V108M0,0L108,108M108,0L0,108"/>
+    <path android:fillColor="#00000000" android:strokeColor="#2222D3EE" android:strokeWidth="0.8"
+        android:pathData="M54,54m-38,0a38,38 0,1 1,76 0a38,38 0,1 1,-76 0"/>
+</vector>

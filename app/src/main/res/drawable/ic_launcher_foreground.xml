@@ -1,4 +1,18 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#4CC2FF" android:pathData="M33,36L47,36L54,52L61,36L75,36L54,78Z"/>
+    <!-- Quầng phát sáng quanh chữ V -->
+    <path android:fillColor="#00000000" android:strokeColor="#2222D3EE" android:strokeWidth="14"
+        android:strokeLineJoin="round" android:pathData="M30,34L44,34L54,58L64,34L78,34L60,78L48,78Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#4422D3EE" android:strokeWidth="7"
+        android:strokeLineJoin="round" android:pathData="M30,34L44,34L54,58L64,34L78,34L60,78L48,78Z"/>
+    <!-- Chữ V cách điệu, gradient cyan -> tím -->
+    <path android:pathData="M30,34L44,34L54,58L64,34L78,34L60,78L48,78Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="30" android:startY="34" android:endX="78" android:endY="78" android:type="linear">
+                <item android:offset="0" android:color="#22D3EE"/>
+                <item android:offset="1" android:color="#8B5CF6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

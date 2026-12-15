@@ -1,208 +1,186 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://android.com"
+    xmlns:app="http://android.com"
+    android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/virex_bg">
 
+    <FrameLayout
+        android:id="@+id/webContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <LinearLayout
+        android:id="@+id/startPage"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:orientation="vertical">
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="64dp">
 
-        <!-- Omnibox + thanh tiến trình mảnh -->
-        <LinearLayout
+        <ImageView
+            android:layout_width="76dp"
+            android:layout_height="68dp"
+            android:src="@drawable/ic_virex_logo" />
+
+        <TextView
+            android:id="@+id/startTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:letterSpacing="0.15"
+            android:text="VIREX"
+            android:textColor="@color/virex_text"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/startSub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Mục ưa thích"
+            android:textColor="@color/virex_muted"
+            android:textSize="13sp" />
+
+        <GridLayout
+            android:id="@+id/favoritesGrid"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/virex_surface"
-            android:orientation="vertical">
+            android:layout_marginTop="24dp"
+            android:columnCount="4" />
+    </LinearLayout>
 
-            <EditText
-                android:id="@+id/omnibox"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:layout_marginStart="12dp"
-                android:layout_marginTop="8dp"
-                android:layout_marginEnd="12dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_omnibox"
-                android:hint="Tìm kiếm hoặc nhập địa chỉ"
-                android:imeOptions="actionGo"
-                android:importantForAutofill="no"
-                android:inputType="textUri"
-                android:maxLines="1"
-                android:paddingStart="18dp"
-                android:paddingEnd="18dp"
-                android:selectAllOnFocus="true"
-                android:textColor="@color/virex_text"
-                android:textColorHint="@color/virex_muted"
-                android:textSize="15sp"/>
+    <LinearLayout
+        android:id="@+id/safariBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginVertical="10dp"
+        android:background="@drawable/bg_bar"
+        android:elevation="6dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp">
 
-            <ProgressBar
-                android:id="@+id/progress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="2dp"
-                android:indeterminate="false"
-                android:max="100"
-                android:progressBackgroundTint="@android:color/transparent"
-                android:progressTint="@color/virex_accent"
-                android:visibility="invisible"/>
-        </LinearLayout>
-
-        <!-- Nội dung: WebView hiện tại + lưới tab -->
-        <FrameLayout
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
+            android:layout_height="2dp"
+            android:layout_marginHorizontal="14dp"
+            android:max="100"
+            android:visibility="gone" />
 
-            <FrameLayout
-                android:id="@+id/webContainer"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"/>
-
-            <LinearLayout
-                android:id="@+id/tabSwitcher"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@color/virex_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="20dp"
-                    android:paddingTop="14dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="6dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Các tab"
-                        android:textColor="@color/virex_text"
-                        android:textSize="20sp"
-                        android:textStyle="bold"/>
-
-                    <TextView
-                        android:id="@+id/btnNewTab"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_omnibox"
-                        android:clickable="true"
-                        android:drawablePadding="6dp"
-                        android:drawableStart="@drawable/ic_add"
-                        android:drawableTint="@color/virex_accent"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:paddingStart="14dp"
-                        android:paddingTop="10dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="10dp"
-                        android:text="Tab mới"
-                        android:textColor="@color/virex_accent"
-                        android:textStyle="bold"/>
-                </LinearLayout>
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/tabGrid"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipToPadding="false"
-                    android:padding="10dp"/>
-            </LinearLayout>
-        </FrameLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/virex_line"/>
-
-        <!-- Thanh điều hướng dưới đáy (dễ chạm bằng một tay) -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:background="@color/virex_surface"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageButton
                 android:id="@+id/btnBack"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Quay lại"
                 android:src="@drawable/ic_back"
-                android:tint="@color/virex_text"/>
+                app:tint="@color/virex_text" />
 
             <ImageButton
                 android:id="@+id/btnForward"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Tiến tới"
                 android:src="@drawable/ic_forward"
-                android:tint="@color/virex_text"/>
+                app:tint="@color/virex_text" />
 
-            <ImageButton
-                android:id="@+id/btnHome"
+            <EditText
+                android:id="@+id/omnibox"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="36dp"
+                android:layout_marginHorizontal="6dp"
                 android:layout_weight="1"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Trang chủ"
-                android:src="@drawable/ic_home"
-                android:tint="@color/virex_text"/>
+                android:background="@null"
+                android:gravity="center"
+                android:hint="Tìm kiếm hoặc nhập trang web"
+                android:imeOptions="actionGo"
+                android:inputType="textUri"
+                android:selectAllOnFocus="true"
+                android:singleLine="true"
+                android:textColor="@color/virex_text"
+                android:textColorHint="@color/virex_muted"
+                android:textSize="14sp" />
 
-            <FrameLayout
+            <TextView
                 android:id="@+id/btnTabs"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:clickable="true"
-                android:contentDescription="Danh sách tab"
-                android:focusable="true">
-
-                <TextView
-                    android:id="@+id/tabCount"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:layout_gravity="center"
-                    android:background="@drawable/bg_tabcount"
-                    android:gravity="center"
-                    android:text="1"
-                    android:textColor="@color/virex_text"
-                    android:textSize="12sp"
-                    android:textStyle="bold"/>
-            </FrameLayout>
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_tabcount"
+                android:gravity="center"
+                android:text="1"
+                android:textColor="@color/virex_text"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
             <ImageButton
-                android:id="@+id/btnMenu"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:id="@+id/btnSettings"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Menu"
                 android:src="@drawable/ic_menu"
-                android:tint="@color/virex_text"/>
+                app:tint="@color/virex_text" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Video toàn màn hình -->
-    <FrameLayout
-        android:id="@+id/fullscreen"
+    <LinearLayout
+        android:id="@+id/tabSwitcher"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#000000"
-        android:visibility="gone"/>
+        android:background="@color/virex_bg"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Các thẻ đang mở"
+                android:textColor="@color/virex_text"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnNewTab"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_add"
+                app:tint="@color/virex_text" />
+
+            <ImageButton
+                android:id="@+id/btnCloseSwitcher"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_close"
+                app:tint="@color/virex_text" />
+        </LinearLayout>
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/tabsRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </LinearLayout>
 </FrameLayout>
