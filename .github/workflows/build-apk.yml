@@ -39,8 +39,8 @@ jobs:
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-beta
-          name: VIREX Browser Android v1.0.0 Beta
-          body: "Phiên bản thử nghiệm đầu tiên của trình duyệt VIREX Browser dành cho Android (Kotlin + Android WebView)."
+          tag_name: v1.1.0-beta
+          name: VIREX Browser Android v1.1.0 Beta
+          body: "Phiên bản thử nghiệm thứ 2 của trình duyệt VIREX Browser dành cho Android (Kotlin + Android WebView)."
           prerelease: true
           files: VIREX-Browser-beta.apk
