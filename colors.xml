@@ -1,0 +1,12 @@
+<resources>
+    <color name="virex_bg">#F2F5FA</color>
+    <color name="virex_surface">#FFFFFF</color>
+    <color name="virex_card">#FFFFFF</color>
+    <color name="virex_field">#E7ECF4</color>
+    <color name="virex_line">#DDE3EE</color>
+    <color name="virex_text">#10131B</color>
+    <color name="virex_muted">#667085</color>
+    <color name="virex_accent">#0B6BFF</color>
+    <color name="virex_on_accent">#FFFFFF</color>
+    <color name="virex_icon_bg">#0B0E14</color>
+</resources>

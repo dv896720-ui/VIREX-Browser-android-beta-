@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.Virex" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/virex_accent</item>
+        <item name="colorOnPrimary">@color/virex_on_accent</item>
+        <item name="colorSurface">@color/virex_card</item>
+        <item name="colorOnSurface">@color/virex_text</item>
+        <item name="android:windowBackground">@color/virex_bg</item>
+        <item name="android:statusBarColor">@color/virex_surface</item>
+        <item name="android:navigationBarColor">@color/virex_surface</item>
+    </style>
+</resources>
