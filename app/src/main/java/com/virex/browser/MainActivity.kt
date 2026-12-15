@@ -263,3 +263,139 @@ class MainActivity : AppCompatActivity() {
         currentIndex = index
         val tab = currentTab
         b.btnTabs.text = tabs.size.toString()
+        tabs.forEach { it.webView?.visibility = View.GONE }
+
+        if (tab.isStart) {
+            b.startPage.visibility = View.VISIBLE
+            b.omnibox.setText("")
+        } else {
+            b.startPage.visibility = View.GONE
+            val wv = ensureWebView(tab)
+            wv.visibility = View.VISIBLE
+            b.omnibox.setText(UrlUtils.display(tab.url))
+        }
+        updateNavState()
+    }
+
+    private fun showStartPage(tab: BrowserTab) {
+        tab.isStart = true
+        tab.webView?.visibility = View.GONE
+        b.startPage.visibility = View.VISIBLE
+        b.omnibox.setText("")
+        updateNavState()
+    }
+
+    private fun loadUrlInCurrent(url: String) {
+        val tab = currentTab
+        tab.isStart = false
+        tab.url = url
+        b.startPage.visibility = View.GONE
+        val wv = ensureWebView(tab)
+        wv.visibility = View.VISIBLE
+        wv.loadUrl(url)
+        b.omnibox.setText(UrlUtils.display(url))
+        updateNavState()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun ensureWebView(tab: BrowserTab): WebView {
+        tab.webView?.let { return it }
+        val wv = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                val dy = scrollY - oldScrollY
+                if (dy > 18 && b.safariBar.alpha == 1f) {
+                    b.safariBar.animate().alpha(0.35f).scaleX(0.92f).scaleY(0.92f).setDuration(180).start()
+                } else if (dy < -18 && b.safariBar.alpha < 1f) {
+                    b.safariBar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).start()
+                }
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                    if (prefs.adBlock && AdBlocker.isAd(request?.url?.host)) {
+                        return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    if (url != null) {
+                        tab.url = url
+                        if (tab == currentTab) b.omnibox.setText(UrlUtils.display(url))
+                    }
+                    updateNavState()
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (url != null) tab.url = url
+                    captureThumbnail(tab)
+                    updateNavState()
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (tab != currentTab) return
+                    b.progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                    b.progressBar.progress = newProgress
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    if (!title.isNullOrBlank()) tab.title = title
+                }
+            }
+
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                try {
+                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    val req = DownloadManager.Request(Uri.parse(url)).apply {
+                        setMimeType(mimeType)
+                        addRequestHeader("User-Agent", userAgent)
+                        setTitle(fileName)
+                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                    }
+                    (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+                    Toast.makeText(this@MainActivity, "Đang tải: $fileName", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Không thể tải tệp", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        tab.webView = wv
+        b.webContainer.addView(wv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        return wv
+    }
+
+    private fun captureThumbnail(tab: BrowserTab) {
+        val wv = tab.webView ?: return
+        if (wv.width <= 0 || wv.height <= 0) return
+        try {
+            val bmp = Bitmap.createBitmap(wv.width / 2, wv.height / 2, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.scale(0.5f, 0.5f)
+            wv.draw(canvas)
+            tab.thumb = bmp
+        } catch (_: Exception) { }
+    }
+
+    private fun updateNavState() {
+        val wv = currentTab.webView
+        val canBack = !currentTab.isStart && (wv?.canGoBack() == true || wv != null)
+        val canFwd = (currentTab.isStart && wv != null) || (wv?.canGoForward() == true)
+        b.btnBack.alpha = if (canBack) 1f else 0.35f
+        b.btnForward.alpha = if (canFwd) 1f else 0.35f
+    }
+}
